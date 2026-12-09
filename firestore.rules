@@ -1,0 +1,514 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Healthcheck connection probe (contains no sensitive data)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUniversityUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && (
+          request.auth.token.email.matches('.*@gla\\.ac\\.in$')
+          || request.auth.token.email == 'mohd.arsh_cs26@gla.ac.in'
+        );
+    }
+
+    function isAdmin() {
+      return isVerifiedUniversityUser()
+        && (
+          request.auth.token.email == 'mohd.arsh_cs26@gla.ac.in'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUniversityUser() && request.auth.uid == uid;
+    }
+
+    function grievanceDoc(grievanceId) {
+      return get(/databases/$(database)/documents/grievances/$(grievanceId)).data;
+    }
+
+    function isGrievanceStudent(grievanceId) {
+      return isVerifiedUniversityUser()
+        && grievanceDoc(grievanceId).studentId == request.auth.uid;
+    }
+
+    function isGrievanceAssignedStaff(grievanceId) {
+      return isVerifiedUniversityUser()
+        && grievanceDoc(grievanceId).assignedStaffId == request.auth.uid;
+    }
+
+    function isValidStatus(s) {
+      return s in [
+        'SUBMITTED',
+        'ACKNOWLEDGED',
+        'UNDER_REVIEW',
+        'ASSIGNED',
+        'IN_PROGRESS',
+        'AWAITING_STUDENT',
+        'RESOLVED',
+        'CLOSED',
+        'REOPENED'
+      ];
+    }
+
+    function isValidPriority(p) {
+      return p in ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'universityId', 'fullName', 'email', 'role', 'department', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.role in ['STUDENT', 'STAFF', 'ADMIN']
+        && (!('universityId' in data) || (data.universityId is string && data.universityId.size() <= 40))
+        && (!('department' in data) || (data.department is string && data.department.size() <= 120))
+        && (!('preferredLanguage' in data) || (data.preferredLanguage in ['en', 'hi']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffEntry(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'department', 'isActive'])
+        && data.keys().hasOnly(['uid', 'fullName', 'department', 'designation', 'isActive'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
+        && (!('designation' in data) || (data.designation is string && data.designation.size() <= 120))
+        && data.isActive is bool;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'department', 'defaultPriority', 'expectedResolutionHours', 'escalationThresholdHours', 'isActive'])
+        && data.keys().hasOnly(['id', 'name', 'department', 'defaultPriority', 'expectedResolutionHours', 'escalationThresholdHours', 'isActive'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+        && isValidPriority(data.defaultPriority)
+        && data.expectedResolutionHours is int && data.expectedResolutionHours >= 1 && data.expectedResolutionHours <= 720
+        && data.escalationThresholdHours is int && data.escalationThresholdHours >= 1 && data.escalationThresholdHours <= 720
+        && data.isActive is bool;
+    }
+
+    function isValidGrievance(data) {
+      return data.keys().hasAll([
+          'id', 'trackingCode', 'studentId', 'reporterLabel', 'category', 'department',
+          'title', 'description', 'status', 'priority', 'isConfidential', 'isEscalated',
+          'aiUrgencyFlag', 'dueAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'trackingCode', 'studentId', 'reporterLabel', 'category', 'department',
+          'title', 'description', 'location', 'status', 'priority', 'isConfidential',
+          'isEscalated', 'escalatedAt', 'assignedStaffId', 'assignedStaffName',
+          'aiSummary', 'aiSuggestedCategory', 'aiSuggestedPriority', 'aiUrgencyFlag',
+          'dueAt', 'resolvedAt', 'reopenDeadlineAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.trackingCode is string && data.trackingCode.size() >= 6 && data.trackingCode.size() <= 32
+        && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+        && data.reporterLabel is string && data.reporterLabel.size() >= 1 && data.reporterLabel.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 20 && data.description.size() <= 4000
+        && (!('location' in data) || data.location == null || (data.location is string && data.location.size() <= 160))
+        && isValidStatus(data.status)
+        && isValidPriority(data.priority)
+        && data.isConfidential is bool
+        && data.isEscalated is bool
+        && (!('escalatedAt' in data) || data.escalatedAt == null || data.escalatedAt is timestamp)
+        && (!('assignedStaffId' in data) || data.assignedStaffId == null || (data.assignedStaffId is string && data.assignedStaffId.size() <= 128))
+        && (!('assignedStaffName' in data) || data.assignedStaffName == null || (data.assignedStaffName is string && data.assignedStaffName.size() <= 120))
+        && (!('aiSummary' in data) || data.aiSummary == null || (data.aiSummary is string && data.aiSummary.size() <= 500))
+        && (!('aiSuggestedCategory' in data) || data.aiSuggestedCategory == null || (data.aiSuggestedCategory is string && data.aiSuggestedCategory.size() <= 80))
+        && (!('aiSuggestedPriority' in data) || data.aiSuggestedPriority == null || (data.aiSuggestedPriority is string && data.aiSuggestedPriority.size() <= 20))
+        && data.aiUrgencyFlag is bool
+        && data.dueAt is timestamp
+        && (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp)
+        && (!('reopenDeadlineAt' in data) || data.reopenDeadlineAt == null || data.reopenDeadlineAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateIdentity(data) {
+      return data.keys().hasAll(['studentId', 'fullName', 'email'])
+        && data.keys().hasOnly(['studentId', 'fullName', 'email', 'universityId'])
+        && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && (!('universityId' in data) || (data.universityId is string && data.universityId.size() <= 40));
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['id', 'grievanceId', 'authorId', 'authorName', 'authorRole', 'body', 'messageType', 'createdAt'])
+        && data.keys().hasOnly(['id', 'grievanceId', 'authorId', 'authorName', 'authorRole', 'body', 'messageType', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.grievanceId is string && data.grievanceId.size() >= 1 && data.grievanceId.size() <= 128
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorRole in ['STUDENT', 'STAFF', 'ADMIN', 'SYSTEM']
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.messageType in ['student_message', 'staff_message', 'internal_note', 'system_message']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStatusHistory(data) {
+      return data.keys().hasAll(['id', 'grievanceId', 'newStatus', 'changedByUid', 'changedByName', 'changedByRole', 'createdAt'])
+        && data.keys().hasOnly(['id', 'grievanceId', 'previousStatus', 'newStatus', 'changedByUid', 'changedByName', 'changedByRole', 'remarks', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.grievanceId is string && data.grievanceId.size() >= 1 && data.grievanceId.size() <= 128
+        && (!('previousStatus' in data) || data.previousStatus == null || (data.previousStatus is string && data.previousStatus.size() <= 32))
+        && isValidStatus(data.newStatus)
+        && data.changedByUid is string && data.changedByUid.size() >= 1 && data.changedByUid.size() <= 128
+        && data.changedByName is string && data.changedByName.size() >= 1 && data.changedByName.size() <= 120
+        && data.changedByRole in ['STUDENT', 'STAFF', 'ADMIN', 'SYSTEM']
+        && (!('remarks' in data) || data.remarks == null || (data.remarks is string && data.remarks.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll(['id', 'grievanceId', 'uploadedBy', 'originalFilename', 'fileType', 'fileSize', 'dataBase64', 'createdAt'])
+        && data.keys().hasOnly(['id', 'grievanceId', 'uploadedBy', 'originalFilename', 'fileType', 'fileSize', 'dataBase64', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.grievanceId is string && data.grievanceId.size() >= 1 && data.grievanceId.size() <= 128
+        && data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128
+        && data.originalFilename is string && data.originalFilename.size() >= 1 && data.originalFilename.size() <= 180
+        && data.fileType in ['image/png', 'image/jpeg', 'image/webp', 'application/pdf']
+        && data.fileSize is int && data.fileSize > 0 && data.fileSize <= 716800
+        && data.dataBase64 is string && data.dataBase64.size() >= 4 && data.dataBase64.size() <= 980000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['grievanceId', 'studentId', 'rating', 'createdAt'])
+        && data.keys().hasOnly(['grievanceId', 'studentId', 'rating', 'comments', 'createdAt'])
+        && data.grievanceId is string && data.grievanceId.size() >= 1 && data.grievanceId.size() <= 128
+        && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && (!('comments' in data) || (data.comments is string && data.comments.size() <= 1000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientId', 'grievanceId', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientId', 'grievanceId', 'trackingCode', 'title', 'body', 'type', 'isRead', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128
+        && data.grievanceId is string && data.grievanceId.size() >= 1 && data.grievanceId.size() <= 128
+        && (!('trackingCode' in data) || (data.trackingCode is string && data.trackingCode.size() <= 32))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 400
+        && (!('type' in data) || (data.type is string && data.type.size() <= 40))
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorName', 'action', 'entityType', 'entityId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorId', 'actorName', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && (!('details' in data) || (data.details is string && data.details.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUniversityUser()
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId) && incoming().role == 'STUDENT' && incoming().email == request.auth.token.email)
+        );
+      allow update: if isValidId(userId)
+        && isVerifiedUniversityUser()
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['universityId', 'fullName', 'department', 'preferredLanguage', 'updatedAt'])
+          )
+        );
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    match /staff_directory/{staffUid} {
+      allow get: if isValidId(staffUid) && isVerifiedUniversityUser();
+      allow list: if isVerifiedUniversityUser();
+      allow create, update: if isValidId(staffUid) && isAdmin() && isValidStaffEntry(incoming());
+      allow delete: if isValidId(staffUid) && isAdmin();
+    }
+
+    match /grievance_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isVerifiedUniversityUser();
+      allow list: if isVerifiedUniversityUser();
+      allow create, update: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /system_counters/grievance_sequence {
+      allow get: if isVerifiedUniversityUser();
+      allow create: if isVerifiedUniversityUser()
+        && incoming().keys().hasAll(['nextNumber', 'updatedAt'])
+        && incoming().keys().hasOnly(['nextNumber', 'updatedAt'])
+        && incoming().nextNumber is int
+        && incoming().nextNumber == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUniversityUser()
+        && incoming().keys().hasAll(['nextNumber', 'updatedAt'])
+        && incoming().keys().hasOnly(['nextNumber', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nextNumber', 'updatedAt'])
+        && incoming().nextNumber is int
+        && incoming().nextNumber == existing().nextNumber + 1
+        && incoming().updatedAt == request.time;
+    }
+
+    match /grievances/{grievanceId} {
+      allow get: if isValidId(grievanceId)
+        && isVerifiedUniversityUser()
+        && (
+          isAdmin()
+          || existing().studentId == request.auth.uid
+          || existing().assignedStaffId == request.auth.uid
+        );
+      allow list: if isVerifiedUniversityUser()
+        && (
+          isAdmin()
+          || resource.data.studentId == request.auth.uid
+          || resource.data.assignedStaffId == request.auth.uid
+        );
+      allow create: if isValidId(grievanceId)
+        && isVerifiedUniversityUser()
+        && isValidGrievance(incoming())
+        && incoming().id == grievanceId
+        && (isAdmin() || incoming().studentId == request.auth.uid)
+        && incoming().status == 'SUBMITTED'
+        && incoming().isEscalated == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(grievanceId)
+        && isVerifiedUniversityUser()
+        && isValidGrievance(incoming())
+        && incoming().id == existing().id
+        && incoming().trackingCode == existing().trackingCode
+        && incoming().studentId == existing().studentId
+        && incoming().isConfidential == existing().isConfidential
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status != 'CLOSED'
+            && existing().assignedStaffId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'resolvedAt', 'reopenDeadlineAt', 'updatedAt'])
+          )
+          || (
+            existing().studentId == request.auth.uid
+            && existing().status == 'RESOLVED'
+            && incoming().status in ['REOPENED', 'CLOSED']
+            && (incoming().status == 'CLOSED' || existing().reopenDeadlineAt == null || request.time <= existing().reopenDeadlineAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      match /private_identity/{docId} {
+        allow get: if isValidId(grievanceId)
+          && docId == 'reporter'
+          && isVerifiedUniversityUser()
+          && (existing().studentId == request.auth.uid || isAdmin());
+        allow create: if isValidId(grievanceId)
+          && docId == 'reporter'
+          && isVerifiedUniversityUser()
+          && isValidPrivateIdentity(incoming())
+          && (isAdmin() || incoming().studentId == request.auth.uid);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(grievanceId)
+          && isValidId(messageId)
+          && isVerifiedUniversityUser()
+          && (
+            isAdmin()
+            || isGrievanceAssignedStaff(grievanceId)
+            || (isGrievanceStudent(grievanceId) && existing().messageType != 'internal_note')
+          );
+        allow list: if isValidId(grievanceId)
+          && isVerifiedUniversityUser()
+          && (
+            isAdmin()
+            || isGrievanceAssignedStaff(grievanceId)
+            || (isGrievanceStudent(grievanceId) && resource.data.messageType != 'internal_note')
+          );
+        allow create: if isValidId(grievanceId)
+          && isValidId(messageId)
+          && isVerifiedUniversityUser()
+          && isValidMessage(incoming())
+          && incoming().id == messageId
+          && incoming().grievanceId == grievanceId
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || (
+              isGrievanceAssignedStaff(grievanceId)
+              && incoming().authorId == request.auth.uid
+              && incoming().messageType in ['staff_message', 'internal_note', 'system_message']
+            )
+            || (
+              isGrievanceStudent(grievanceId)
+              && incoming().authorId == request.auth.uid
+              && incoming().messageType == 'student_message'
+            )
+          );
+      }
+
+      match /status_history/{entryId} {
+        allow get: if isValidId(grievanceId)
+          && isValidId(entryId)
+          && isVerifiedUniversityUser()
+          && (isAdmin() || isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId));
+        allow list: if isValidId(grievanceId)
+          && isVerifiedUniversityUser()
+          && (isAdmin() || isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId));
+        allow create: if isValidId(grievanceId)
+          && isValidId(entryId)
+          && isVerifiedUniversityUser()
+          && isValidStatusHistory(incoming())
+          && incoming().id == entryId
+          && incoming().grievanceId == grievanceId
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || (
+              incoming().changedByUid == request.auth.uid
+              && (isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId))
+            )
+          );
+      }
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(grievanceId)
+          && isValidId(attachmentId)
+          && isVerifiedUniversityUser()
+          && (isAdmin() || isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId));
+        allow list: if isValidId(grievanceId)
+          && isVerifiedUniversityUser()
+          && (isAdmin() || isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId));
+        allow create: if isValidId(grievanceId)
+          && isValidId(attachmentId)
+          && isVerifiedUniversityUser()
+          && isValidAttachment(incoming())
+          && incoming().id == attachmentId
+          && incoming().grievanceId == grievanceId
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || (
+              incoming().uploadedBy == request.auth.uid
+              && (isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId))
+            )
+          );
+      }
+
+      match /feedback/{feedbackId} {
+        allow get: if isValidId(grievanceId)
+          && feedbackId == 'rating'
+          && isVerifiedUniversityUser()
+          && (isAdmin() || isGrievanceStudent(grievanceId) || isGrievanceAssignedStaff(grievanceId));
+        allow create: if isValidId(grievanceId)
+          && feedbackId == 'rating'
+          && isVerifiedUniversityUser()
+          && isValidFeedback(incoming())
+          && incoming().grievanceId == grievanceId
+          && incoming().createdAt == request.time
+          && (isAdmin() || (isGrievanceStudent(grievanceId) && incoming().studentId == request.auth.uid))
+          && !exists(/databases/$(database)/documents/grievances/$(grievanceId)/feedback/rating);
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && isVerifiedUniversityUser()
+        && existing().recipientId == request.auth.uid;
+      allow list: if isVerifiedUniversityUser()
+        && resource.data.recipientId == request.auth.uid;
+      allow create: if isValidId(notificationId)
+        && isVerifiedUniversityUser()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId)
+        && isVerifiedUniversityUser()
+        && existing().recipientId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        && incoming().isRead is bool;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isVerifiedUniversityUser()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && (isAdmin() || incoming().actorId == request.auth.uid)
+        && incoming().createdAt == request.time;
+    }
+  }
+}

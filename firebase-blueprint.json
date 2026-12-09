@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated GLA University student, staff coordinator, or administrator profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "universityId": { "type": "string", "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["STUDENT", "STAFF", "ADMIN"] },
+        "department": { "type": "string", "maxLength": 120 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "StaffDirectoryEntry": {
+      "title": "Staff Directory Entry",
+      "description": "Public-within-portal staff roster without personal contact PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["uid", "fullName", "department", "isActive"]
+    },
+    "GrievanceCategory": {
+      "title": "Grievance Category",
+      "description": "Configurable campus grievance category and SLA deadline policy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "defaultPriority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "expectedResolutionHours": { "type": "integer" },
+        "escalationThresholdHours": { "type": "integer" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "name", "department", "defaultPriority", "expectedResolutionHours", "escalationThresholdHours", "isActive"]
+    },
+    "SequenceCounter": {
+      "title": "Sequence Counter",
+      "description": "Atomic sequence counter for race-free grievance tracking codes.",
+      "type": "object",
+      "properties": {
+        "nextNumber": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nextNumber", "updatedAt"]
+    },
+    "Grievance": {
+      "title": "Grievance",
+      "description": "Core grievance case record with SLA deadline and escalation flag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trackingCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^GLA-[0-9]{4}-[0-9]{4,}$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "location": { "type": "string", "maxLength": 160 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "SUBMITTED",
+            "ACKNOWLEDGED",
+            "UNDER_REVIEW",
+            "ASSIGNED",
+            "IN_PROGRESS",
+            "AWAITING_STUDENT",
+            "RESOLVED",
+            "CLOSED",
+            "REOPENED"
+          ]
+        },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "isConfidential": { "type": "boolean" },
+        "isEscalated": { "type": "boolean" },
+        "escalatedAt": { "type": "string", "format": "date-time" },
+        "assignedStaffId": { "type": "string", "maxLength": 128 },
+        "assignedStaffName": { "type": "string", "maxLength": 120 },
+        "aiSummary": { "type": "string", "maxLength": 500 },
+        "aiSuggestedCategory": { "type": "string", "maxLength": 80 },
+        "aiSuggestedPriority": { "type": "string", "maxLength": 20 },
+        "aiUrgencyFlag": { "type": "boolean" },
+        "dueAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" },
+        "reopenDeadlineAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "trackingCode",
+        "studentId",
+        "reporterLabel",
+        "category",
+        "department",
+        "title",
+        "description",
+        "status",
+        "priority",
+        "isConfidential",
+        "isEscalated",
+        "aiUrgencyFlag",
+        "dueAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateReporterIdentity": {
+      "title": "Private Reporter Identity",
+      "description": "Isolated student PII hidden from assigned staff on confidential grievances.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "universityId": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["studentId", "fullName", "email"]
+    },
+    "GrievanceMessage": {
+      "title": "Grievance Message",
+      "description": "Communication entry or private internal staff note.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grievanceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["STUDENT", "STAFF", "ADMIN", "SYSTEM"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "messageType": { "type": "string", "enum": ["student_message", "staff_message", "internal_note", "system_message"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "grievanceId", "authorId", "authorName", "authorRole", "body", "messageType", "createdAt"]
+    },
+    "StatusHistoryEntry": {
+      "title": "Status History Entry",
+      "description": "Immutable timeline audit entry for grievance status transitions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grievanceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "previousStatus": { "type": "string", "maxLength": 32 },
+        "newStatus": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "changedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "changedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "changedByRole": { "type": "string", "enum": ["STUDENT", "STAFF", "ADMIN", "SYSTEM"] },
+        "remarks": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "grievanceId", "newStatus", "changedByUid", "changedByName", "changedByRole", "createdAt"]
+    },
+    "GrievanceAttachment": {
+      "title": "Grievance Attachment",
+      "description": "Magic-byte validated supporting evidence payload.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grievanceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "originalFilename": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "fileType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp", "application/pdf"] },
+        "fileSize": { "type": "integer" },
+        "dataBase64": { "type": "string", "maxLength": 980000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "grievanceId", "uploadedBy", "originalFilename", "fileType", "fileSize", "dataBase64", "createdAt"]
+    },
+    "GrievanceFeedback": {
+      "title": "Grievance Feedback",
+      "description": "Unique satisfaction rating (1-5) and comments per resolved grievance.",
+      "type": "object",
+      "properties": {
+        "grievanceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rating": { "type": "integer" },
+        "comments": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grievanceId", "studentId", "rating", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Role-specific notification bound to a recipient UID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grievanceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "trackingCode": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "type": { "type": "string", "maxLength": 40 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientId", "grievanceId", "title", "body", "isRead", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Administrative and assignment audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorName", "action", "entityType", "entityId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated to the owner and admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Explicit admin membership markers."
+    },
+    "/staff_directory/{staffUid}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Non-PII staff assignment directory."
+    },
+    "/grievance_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/GrievanceCategory" },
+      "description": "Configurable grievance categories and SLA deadlines."
+    },
+    "/system_counters/grievance_sequence": {
+      "schema": { "$ref": "#/entities/SequenceCounter" },
+      "description": "Atomic sequence counter for unique tracking codes."
+    },
+    "/grievances/{grievanceId}": {
+      "schema": { "$ref": "#/entities/Grievance" },
+      "description": "Grievance records restricted to owner student, assigned staff, and admins."
+    },
+    "/grievances/{grievanceId}/private_identity/reporter": {
+      "schema": { "$ref": "#/entities/PrivateReporterIdentity" },
+      "description": "Isolated reporter PII hidden from assigned staff."
+    },
+    "/grievances/{grievanceId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GrievanceMessage" },
+      "description": "Communication thread with internal notes hidden from students."
+    },
+    "/grievances/{grievanceId}/status_history/{entryId}": {
+      "schema": { "$ref": "#/entities/StatusHistoryEntry" },
+      "description": "Actual event-driven status timeline."
+    },
+    "/grievances/{grievanceId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/GrievanceAttachment" },
+      "description": "Validated evidence attachments restricted to case participants."
+    },
+    "/grievances/{grievanceId}/feedback/rating": {
+      "schema": { "$ref": "#/entities/GrievanceFeedback" },
+      "description": "Unique satisfaction feedback per resolved grievance."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Recipient-scoped in-app notifications."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin-readable audit trail."
+    }
+  }
+}

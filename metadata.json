@@ -1,0 +1,6 @@
+{
+  "name": "GLA University Campus Grievance Portal",
+  "description": "Secure, AI-assisted grievance redressal portal for GLA University students, staff, and administrators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
